@@ -1,0 +1,770 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>太空閃避戰 - 極限版</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=Noto+Sans+TC:wght@400;700&display=swap');
+
+        body {
+            font-family: 'Orbitron', 'Noto Sans TC', sans-serif;
+            background-color: #050510;
+            touch-action: none;
+            overflow: hidden;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        /* 霓虹邊框動畫 */
+        @keyframes border-glow {
+            0%, 100% { box-shadow: 0 0 20px rgba(66, 153, 225, 0.3), inset 0 0 20px rgba(66, 153, 225, 0.1); }
+            50% { box-shadow: 0 0 40px rgba(66, 153, 225, 0.6), inset 0 0 30px rgba(66, 153, 225, 0.2); }
+        }
+
+        #gameContainer {
+            animation: border-glow 4s infinite ease-in-out;
+            border: 1px solid rgba(66, 153, 225, 0.3);
+        }
+
+        /* UI 通用樣式 */
+        .game-ui {
+            background: rgba(13, 17, 23, 0.85);
+            backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 0 30px rgba(0, 0, 0, 0.8);
+        }
+
+        .btn {
+            background: linear-gradient(135deg, #3182ce 0%, #2c5282 100%);
+            border: 1px solid #63b3ed;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            transition: all 0.2s;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 0 15px #4299e1;
+            filter: brightness(1.2);
+        }
+
+        .btn:active {
+            transform: translateY(1px);
+        }
+
+        /* 加速按鈕樣式 */
+        #boostBtn {
+            transition: all 0.2s;
+            background: radial-gradient(circle, rgba(236,201,75,0.2) 0%, rgba(0,0,0,0.6) 100%);
+            border: 2px solid #ecc94b;
+            box-shadow: 0 0 15px #ecc94b;
+        }
+        #boostBtn:active {
+            transform: scale(0.95);
+            background: radial-gradient(circle, rgba(236,201,75,0.4) 0%, rgba(0,0,0,0.8) 100%);
+        }
+        #boostBtn.disabled {
+            opacity: 0.3;
+            filter: grayscale(100%);
+            pointer-events: none;
+            box-shadow: none;
+            border-color: #718096;
+        }
+
+        /* HUD 分數板 */
+        .hud-panel {
+            background: linear-gradient(90deg, rgba(0,0,0,0) 0%, rgba(66, 153, 225, 0.2) 50%, rgba(0,0,0,0) 100%);
+            border-top: 1px solid rgba(66, 153, 225, 0.5);
+            border-bottom: 1px solid rgba(66, 153, 225, 0.5);
+            text-shadow: 0 0 10px #4299e1;
+        }
+    </style>
+</head>
+<body class="flex items-center justify-center h-screen w-screen bg-black">
+
+    <div id="gameContainer" class="relative w-full h-full md:h-[90vh] md:w-auto md:aspect-[3/4] md:rounded-xl overflow-hidden">
+        <canvas id="gameCanvas" class="block w-full h-full"></canvas>
+
+        <!-- HUD: 上方資訊列 -->
+        <div id="hud" class="absolute top-0 left-0 w-full p-4 flex justify-between items-start pointer-events-none opacity-0 transition-opacity duration-500 z-10">
+            <div class="hud-panel px-6 py-2 rounded-full">
+                <span class="text-blue-300 text-xs md:text-sm block">SCORE</span>
+                <span id="scoreDisplay" class="text-white text-2xl md:text-3xl font-bold">0</span>
+            </div>
+            
+            <div id="weaponStatus" class="hud-panel px-6 py-2 rounded-full hidden">
+                <span class="text-red-300 text-xs md:text-sm block">SYSTEM</span>
+                <span id="weaponText" class="text-yellow-400 font-bold text-sm md:text-base animate-pulse">WEAPON READY</span>
+            </div>
+        </div>
+
+        <!-- HUD: 加速按鈕 (右下角) -->
+        <div id="boostContainer" class="absolute bottom-8 right-8 z-20 opacity-0 transition-opacity duration-500 hidden md:block lg:block">
+            <!-- 這裡用 JS 控制顯示，手機和電腦都顯示按鈕以防萬一，或只在手機顯示 -->
+        </div>
+        <button id="boostBtn" class="absolute bottom-10 right-6 w-20 h-20 md:w-24 md:h-24 rounded-full flex flex-col items-center justify-center text-yellow-400 font-bold z-20 hidden">
+            <span class="text-2xl md:text-3xl">🚀</span>
+            <span class="text-xs md:text-sm mt-1">BOOST</span>
+            <span id="boostCount" class="absolute -top-2 -right-2 bg-red-600 text-white text-xs w-6 h-6 flex items-center justify-center rounded-full border border-white">0</span>
+        </button>
+
+        <!-- 開始畫面 -->
+        <div id="startScreen" class="game-ui absolute inset-0 flex flex-col items-center justify-center text-center z-30 rounded-xl m-4 md:m-0">
+            <div class="mb-8 relative">
+                <h1 class="text-5xl md:text-6xl font-bold text-transparent bg-clip-text bg-gradient-to-b from-blue-300 to-blue-600 mb-2 filter drop-shadow-[0_0_10px_rgba(66,153,225,0.8)]">
+                    SPACE<br>DODGE
+                </h1>
+                <div class="h-1 w-24 bg-blue-500 mx-auto rounded-full shadow-[0_0_10px_#4299e1]"></div>
+            </div>
+            
+            <div class="space-y-3 text-gray-300 mb-8 text-sm md:text-base px-6">
+                <p>左右滑動 / 鍵盤 <span class="text-yellow-400">[←] [→]</span> 控制</p>
+                <p>每 <span class="text-green-400 font-bold">10分</span> 獲得無敵加速 (空白鍵/按鈕)</p>
+                <div class="bg-gray-800/50 p-3 rounded text-xs text-left inline-block">
+                    <p>🎯 <span class="text-yellow-400">15分</span>: 自動火砲</p>
+                    <p>💥 <span class="text-red-400">40分</span>: 等離子重砲</p>
+                </div>
+            </div>
+
+            <button id="startButton" class="btn text-white px-12 py-4 rounded-lg font-bold text-xl shadow-lg">
+                MISSION START
+            </button>
+        </div>
+
+        <!-- 遊戲結束畫面 -->
+        <div id="gameOverScreen" class="game-ui absolute inset-0 flex flex-col items-center justify-center text-center z-40 hidden m-4 md:m-0 rounded-xl">
+            <h2 class="text-red-500 text-5xl font-bold mb-2 tracking-widest drop-shadow-[0_0_15px_rgba(245,101,101,0.8)]">FAILURE</h2>
+            <p class="text-gray-400 mb-6">SIGNAL LOST...</p>
+            
+            <div class="bg-gray-800/50 p-6 rounded-lg border border-gray-700 mb-8 min-w-[200px]">
+                <p class="text-gray-400 text-sm uppercase mb-1">Final Score</p>
+                <p class="text-white text-5xl font-bold" id="finalScore">0</p>
+            </div>
+
+            <button id="restartButton" class="btn text-white px-10 py-3 rounded-lg font-bold text-lg shadow-lg">
+                RETRY MISSION
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * 遊戲核心邏輯
+         */
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const gameContainer = document.getElementById('gameContainer');
+        const hud = document.getElementById('hud');
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const weaponStatus = document.getElementById('weaponStatus');
+        const weaponText = document.getElementById('weaponText');
+        const startScreen = document.getElementById('startScreen');
+        const gameOverScreen = document.getElementById('gameOverScreen');
+        const finalScore = document.getElementById('finalScore');
+        const boostBtn = document.getElementById('boostBtn');
+        const boostCountDisplay = document.getElementById('boostCount');
+
+        // 遊戲狀態
+        let gameState = {
+            isPlaying: false,
+            score: 0,
+            width: 0,
+            height: 0,
+            frames: 0,
+            boosts: 0,        // 剩餘加速次數
+            boostTimer: 0,    // 加速剩餘時間
+            shakeTimer: 0     // 畫面震動時間
+        };
+
+        // 輸入控制
+        const input = {
+            left: false,
+            right: false,
+            touchX: null
+        };
+
+        // 遊戲物件
+        let player;
+        let obstacles = [];
+        let bullets = [];
+        let particles = [];
+        let stars = [];
+        let animationId;
+        let spawnTimer;
+
+        // --- 類別定義 ---
+
+        class Star {
+            constructor() {
+                this.reset();
+                this.y = Math.random() * gameState.height; 
+            }
+            reset() {
+                this.x = Math.random() * gameState.width;
+                this.y = -10;
+                this.size = Math.random() * 2 + 0.5;
+                this.baseSpeed = (Math.random() * 0.5 + 0.1) * (this.size * 0.5); 
+                this.alpha = Math.random() * 0.5 + 0.3;
+            }
+            update() {
+                // 加速狀態下，星星移動極快
+                let speedMultiplier = (gameState.boostTimer > 0) ? 15 : (gameState.score > 15 ? 2 : 1);
+                
+                this.y += this.baseSpeed * speedMultiplier;
+                
+                // 加速時產生拉長效果 (視覺上的速度線)
+                if (gameState.boostTimer > 0) {
+                    this.length = this.baseSpeed * 20;
+                } else {
+                    this.length = 0;
+                }
+
+                if (this.y > gameState.height) this.reset();
+            }
+            draw() {
+                ctx.fillStyle = `rgba(255, 255, 255, ${this.alpha})`;
+                ctx.beginPath();
+                if (this.length > 0) {
+                    // 速度線
+                    ctx.rect(this.x, this.y, this.size, this.length);
+                } else {
+                    // 普通星星
+                    ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                }
+                ctx.fill();
+            }
+        }
+
+        class Particle {
+            constructor(x, y, color, speed, size, life) {
+                this.x = x;
+                this.y = y;
+                this.color = color;
+                this.size = size;
+                this.life = life;
+                this.maxLife = life;
+                this.vx = (Math.random() - 0.5) * speed;
+                this.vy = (Math.random() - 0.5) * speed;
+            }
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.life--;
+                this.size *= 0.95; 
+            }
+            draw() {
+                ctx.globalAlpha = this.life / this.maxLife;
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, Math.max(0, this.size), 0, Math.PI * 2);
+                ctx.fill();
+                ctx.globalAlpha = 1.0;
+            }
+        }
+
+        class Player {
+            constructor() {
+                this.width = 50; 
+                this.height = 60;
+                this.x = gameState.width / 2;
+                this.y = gameState.height - 100;
+                this.vx = 0; 
+                this.speed = 0.8; 
+                this.friction = 0.92; 
+                this.color = '#4299e1';
+                this.tilt = 0; 
+            }
+
+            resize() {
+                this.width = gameState.width * 0.12;
+                this.height = this.width * 1.2;
+                this.y = gameState.height - this.height - 30;
+                if (this.width > 80) {
+                    this.width = 80;
+                    this.height = 96;
+                }
+            }
+
+            update() {
+                // 加速時操作更靈敏
+                let controlSpeed = gameState.boostTimer > 0 ? this.speed * 1.5 : this.speed;
+
+                if (input.left) this.vx -= controlSpeed;
+                if (input.right) this.vx += controlSpeed;
+
+                if (input.touchX !== null) {
+                    let targetX = input.touchX - this.width / 2;
+                    let dx = targetX - this.x;
+                    this.vx = dx * 0.1; 
+                }
+
+                this.vx *= this.friction;
+                this.x += this.vx;
+
+                if (this.x < 0) { this.x = 0; this.vx = 0; }
+                if (this.x + this.width > gameState.width) { this.x = gameState.width - this.width; this.vx = 0; }
+
+                this.tilt = this.vx * 2; 
+
+                // 尾焰
+                let trailColor = (gameState.boostTimer > 0) ? '#ffffff' : ((gameState.score >= 15) ? '#f6e05e' : '#4fd1c5');
+                let trailCount = (gameState.boostTimer > 0) ? 5 : 2; // 加速時尾焰更多
+
+                for(let i=0; i<trailCount; i++) {
+                    particles.push(new Particle(
+                        this.x + this.width/2 + (Math.random()-0.5)*10, 
+                        this.y + this.height, 
+                        trailColor, 
+                        2, 
+                        Math.random() * 3 + 1, 
+                        20
+                    ));
+                }
+
+                // 自動射擊 (加速時射速變快)
+                let fireRate = (gameState.boostTimer > 0) ? 5 : 15;
+                if ((gameState.score >= 15 || gameState.boostTimer > 0) && gameState.frames % fireRate === 0) {
+                    this.shoot();
+                }
+            }
+
+            shoot() {
+                let type = 'laser';
+                let width = 4;
+                // 分數 >= 40 或 加速中 使用強力砲彈/雷射
+                if (gameState.score >= 40 || gameState.boostTimer > 0) {
+                    type = 'plasma';
+                    width = 20;
+                }
+
+                bullets.push({
+                    x: this.x + this.width / 2 - (width/2),
+                    y: (type === 'plasma') ? this.y - 15 : this.y,
+                    width: width, 
+                    height: (type === 'plasma') ? 20 : 15,
+                    speed: 15, // 子彈速度
+                    type: type
+                });
+            }
+
+            draw() {
+                ctx.save();
+                ctx.translate(this.x + this.width / 2, this.y + this.height / 2);
+                ctx.rotate(this.tilt * Math.PI / 180);
+                
+                // 加速時的護盾特效
+                if (gameState.boostTimer > 0) {
+                    ctx.shadowBlur = 30;
+                    ctx.shadowColor = '#ffffff';
+                    ctx.strokeStyle = `rgba(255, 255, 255, ${Math.random() * 0.5 + 0.5})`;
+                    ctx.lineWidth = 3;
+                    ctx.beginPath();
+                    ctx.arc(0, 0, this.width * 0.8, 0, Math.PI * 2);
+                    ctx.stroke();
+                } else {
+                    ctx.shadowBlur = 15;
+                    ctx.shadowColor = (gameState.score >= 40) ? '#d53f8c' : (gameState.score >= 15) ? '#d69e2e' : '#4299e1';
+                }
+
+                // 機身顏色
+                let bodyColor = '#63b3ed';
+                if (gameState.score >= 15) bodyColor = '#ecc94b'; 
+                if (gameState.score >= 40) bodyColor = '#ed64a6'; 
+                if (gameState.boostTimer > 0) bodyColor = '#ffffff'; // 加速時變白亮
+
+                ctx.fillStyle = bodyColor;
+                ctx.beginPath();
+                ctx.moveTo(0, -this.height/2); 
+                ctx.lineTo(this.width/2, this.height/2);
+                ctx.lineTo(0, this.height/2 - this.height*0.2); 
+                ctx.lineTo(-this.width/2, this.height/2);
+                ctx.closePath();
+                ctx.fill();
+
+                // 駕駛艙
+                ctx.shadowBlur = 0;
+                ctx.fillStyle = '#1a202c';
+                ctx.beginPath();
+                ctx.moveTo(0, -this.height/4);
+                ctx.lineTo(this.width/6, 0);
+                ctx.lineTo(0, this.height/6);
+                ctx.lineTo(-this.width/6, 0);
+                ctx.fill();
+
+                ctx.restore();
+            }
+        }
+
+        class Obstacle {
+            constructor() {
+                let scaleMultiplier = (gameState.score >= 40) ? 1.5 : 1.0;
+                this.width = (Math.random() * 0.08 + 0.05) * gameState.width * scaleMultiplier; 
+                this.height = this.width * 1.2;
+                
+                this.x = Math.random() * (gameState.width - this.width);
+                this.y = -this.height;
+                
+                // 加速時，隕石相對速度變快
+                let boostSpeed = (gameState.boostTimer > 0) ? 15 : 0;
+                this.baseSpeed = Math.random() * 3 + 3 + (gameState.score * 0.15);
+                this.speed = this.baseSpeed + boostSpeed;
+                
+                this.angle = 0;
+                this.rotSpeed = (Math.random() - 0.5) * 5;
+            }
+
+            update() {
+                // 動態更新速度 (防止加速開始/結束時速度不一致)
+                let boostSpeed = (gameState.boostTimer > 0) ? 15 : 0;
+                this.y += this.baseSpeed + boostSpeed;
+                this.angle += this.rotSpeed;
+            }
+
+            draw() {
+                ctx.save();
+                ctx.translate(this.x + this.width/2, this.y + this.height/2);
+                ctx.rotate(this.angle * Math.PI / 180);
+
+                ctx.fillStyle = '#2d3748';
+                ctx.strokeStyle = '#e53e3e';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                const rad = this.width/2;
+                ctx.moveTo(rad, 0);
+                ctx.lineTo(rad * 0.5, rad * 0.8);
+                ctx.lineTo(-rad * 0.5, rad * 0.6);
+                ctx.lineTo(-rad, -rad * 0.2);
+                ctx.lineTo(-rad * 0.3, -rad);
+                ctx.lineTo(rad * 0.6, -rad * 0.8);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.fillStyle = 'rgba(229, 62, 62, 0.3)';
+                ctx.fill();
+
+                ctx.restore();
+
+                // 尾焰
+                ctx.fillStyle = 'rgba(255, 100, 0, 0.5)';
+                ctx.beginPath();
+                ctx.moveTo(this.x + this.width/2, this.y);
+                ctx.lineTo(this.x + this.width/2 - 5, this.y - 15);
+                ctx.lineTo(this.x + this.width/2 + 5, this.y - 15);
+                ctx.fill();
+            }
+        }
+
+        // --- 核心功能 ---
+
+        function init() {
+            resizeCanvas();
+            
+            stars = [];
+            for(let i=0; i<80; i++) stars.push(new Star());
+
+            player = new Player();
+            player.resize();
+            obstacles = [];
+            bullets = [];
+            particles = [];
+            
+            gameState.score = 0;
+            gameState.boosts = 0;
+            gameState.boostTimer = 0;
+            gameState.shakeTimer = 0;
+            gameState.isPlaying = true;
+            gameState.frames = 0;
+            
+            updateUI();
+            
+            hud.style.opacity = '1';
+            startScreen.classList.add('hidden');
+            gameOverScreen.classList.add('hidden');
+            boostBtn.classList.remove('hidden');
+            
+            weaponStatus.classList.add('hidden');
+            weaponText.textContent = "WEAPON READY";
+            weaponText.className = "text-yellow-400 font-bold animate-pulse";
+            
+            if (animationId) cancelAnimationFrame(animationId);
+            gameLoop();
+            spawnObstaclesLoop();
+        }
+
+        function updateUI() {
+            scoreDisplay.textContent = gameState.score;
+            
+            // 加速按鈕狀態
+            boostCountDisplay.textContent = gameState.boosts;
+            if (gameState.boosts > 0) {
+                boostBtn.classList.remove('disabled');
+                boostBtn.classList.add('animate-bounce'); // 有充能時跳動提示
+            } else {
+                boostBtn.classList.add('disabled');
+                boostBtn.classList.remove('animate-bounce');
+            }
+        }
+
+        function activateBoost() {
+            if (gameState.boosts > 0 && gameState.isPlaying) {
+                gameState.boosts--;
+                gameState.boostTimer = 180; // 3秒 (60fps)
+                gameState.shakeTimer = 20;  // 啟動震動
+                spawnExplosion(player.x + player.width/2, player.y + player.height/2, '#ffffff', 50); // 啟動特效
+                updateUI();
+            }
+        }
+
+        function spawnExplosion(x, y, color, count) {
+            for(let i=0; i<count; i++) {
+                particles.push(new Particle(x, y, color, 8, Math.random()*4+2, 30));
+            }
+        }
+
+        function spawnObstaclesLoop() {
+            if (!gameState.isPlaying) return;
+            
+            // 加速時生成頻率極高
+            let interval = (gameState.boostTimer > 0) ? 100 : Math.max(400, 1000 - gameState.score * 30);
+            obstacles.push(new Obstacle());
+            
+            spawnTimer = setTimeout(spawnObstaclesLoop, interval);
+        }
+
+        function gameLoop() {
+            if (!gameState.isPlaying) return;
+
+            // 震動效果
+            ctx.save();
+            if (gameState.shakeTimer > 0) {
+                gameState.shakeTimer--;
+                let dx = (Math.random() - 0.5) * 10;
+                let dy = (Math.random() - 0.5) * 10;
+                ctx.translate(dx, dy);
+            }
+
+            // 清除畫布
+            ctx.fillStyle = 'rgba(5, 5, 16, 0.4)'; 
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            gameState.frames++;
+            if (gameState.boostTimer > 0) gameState.boostTimer--;
+
+            // 1. 背景層
+            stars.forEach(star => { star.update(); star.draw(); });
+
+            // 2. 玩家層
+            player.update();
+            player.draw();
+
+            // 3. 子彈層
+            for (let i = bullets.length - 1; i >= 0; i--) {
+                let b = bullets[i];
+                b.y -= b.speed;
+                
+                if (b.type === 'plasma') {
+                    ctx.shadowBlur = 20;
+                    ctx.shadowColor = '#d53f8c';
+                    ctx.fillStyle = '#fbb6ce';
+                    ctx.beginPath();
+                    ctx.arc(b.x + b.width/2, b.y + b.height/2, b.width/2, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.shadowBlur = 0;
+                } else {
+                    ctx.shadowBlur = 10;
+                    ctx.shadowColor = '#00ffff';
+                    ctx.fillStyle = '#e6fffa';
+                    ctx.fillRect(b.x, b.y, b.width, b.height);
+                    ctx.shadowBlur = 0;
+                }
+
+                if (b.y < 0) {
+                    bullets.splice(i, 1);
+                    continue;
+                }
+
+                for (let j = obstacles.length - 1; j >= 0; j--) {
+                    let o = obstacles[j];
+                    if (b.x < o.x + o.width && b.x + b.width > o.x &&
+                        b.y < o.y + o.height && b.y + b.height > o.y) {
+                        
+                        let explosionColor = (b.type === 'plasma') ? '#f687b3' : '#feb2b2';
+                        spawnExplosion(o.x + o.width/2, o.y + o.height/2, explosionColor, 15);
+                        
+                        bullets.splice(i, 1);
+                        obstacles.splice(j, 1);
+                        addScore(1);
+                        break;
+                    }
+                }
+            }
+
+            // 4. 障礙物層
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                let o = obstacles[i];
+                o.update();
+                o.draw();
+
+                if (o.y > gameState.height) {
+                    obstacles.splice(i, 1);
+                    addScore(1);
+                }
+
+                // 玩家碰撞檢測
+                let padding = o.width * 0.2; 
+                if (player.x + padding < o.x + o.width - padding &&
+                    player.x + player.width - padding > o.x + padding &&
+                    player.y + padding < o.y + o.height - padding &&
+                    player.y + player.height - padding > o.y + padding) {
+                    
+                    if (gameState.boostTimer > 0) {
+                        // 加速無敵狀態：直接撞毀隕石
+                        spawnExplosion(o.x + o.width/2, o.y + o.height/2, '#ecc94b', 30);
+                        obstacles.splice(i, 1);
+                        addScore(1); // 撞毀也得分
+                        gameState.shakeTimer = 5; // 小震動
+                    } else {
+                        // 正常狀態：死亡
+                        gameOver();
+                    }
+                }
+            }
+
+            // 5. 粒子特效層
+            for (let i = particles.length - 1; i >= 0; i--) {
+                let p = particles[i];
+                p.update();
+                p.draw();
+                if (p.life <= 0) particles.splice(i, 1);
+            }
+
+            ctx.restore(); // 恢復震動偏移
+            animationId = requestAnimationFrame(gameLoop);
+        }
+
+        function addScore(points) {
+            let oldScore = gameState.score;
+            gameState.score += points;
+            
+            // 每 10 分獲得 1 次加速
+            if (Math.floor(gameState.score / 10) > Math.floor(oldScore / 10)) {
+                gameState.boosts++;
+                // 文字特效
+                spawnExplosion(player.x + player.width/2, player.y, '#48bb78', 20);
+            }
+
+            updateUI();
+
+            // 解鎖特效: 15分
+            if (gameState.score === 15) {
+                weaponStatus.classList.remove('hidden');
+                player.color = '#ecc94b'; 
+                spawnExplosion(player.x + player.width/2, player.y + player.height/2, '#faf089', 30);
+            }
+
+            // 解鎖特效: 40分
+            if (gameState.score === 40) {
+                weaponText.textContent = "MAX POWER";
+                weaponText.className = "text-pink-400 font-bold animate-pulse";
+                spawnExplosion(player.x + player.width/2, player.y + player.height/2, '#ed64a6', 50);
+            }
+        }
+
+        function gameOver() {
+            gameState.isPlaying = false;
+            clearTimeout(spawnTimer);
+            
+            spawnExplosion(player.x + player.width/2, player.y + player.height/2, '#4299e1', 50);
+            spawnExplosion(player.x + player.width/2, player.y + player.height/2, '#ffffff', 20);
+            
+            if (navigator.vibrate) navigator.vibrate(200);
+
+            boostBtn.classList.add('hidden'); // 隱藏按鈕
+
+            setTimeout(() => {
+                finalScore.textContent = gameState.score;
+                hud.style.opacity = '0';
+                gameOverScreen.classList.remove('hidden');
+            }, 500);
+        }
+
+        function resizeCanvas() {
+            gameState.width = gameContainer.clientWidth;
+            gameState.height = gameContainer.clientHeight;
+            canvas.width = gameState.width;
+            canvas.height = gameState.height;
+            if (player) player.resize();
+        }
+
+        // --- 事件監聽 ---
+
+        window.addEventListener('resize', resizeCanvas);
+
+        window.addEventListener('keydown', e => {
+            if (e.key === 'ArrowLeft' || e.key === 'a') input.left = true;
+            if (e.key === 'ArrowRight' || e.key === 'd') input.right = true;
+            if (e.key === ' ' || e.code === 'Space') { // 空白鍵加速
+                activateBoost();
+            }
+        });
+        window.addEventListener('keyup', e => {
+            if (e.key === 'ArrowLeft' || e.key === 'a') input.left = false;
+            if (e.key === 'ArrowRight' || e.key === 'd') input.right = false;
+        });
+
+        // 觸控控制
+        canvas.addEventListener('touchstart', e => {
+            e.preventDefault(); 
+            input.touchX = e.touches[0].clientX - canvas.getBoundingClientRect().left;
+        }, { passive: false });
+        
+        canvas.addEventListener('touchmove', e => {
+            e.preventDefault();
+            input.touchX = e.touches[0].clientX - canvas.getBoundingClientRect().left;
+        }, { passive: false });
+        
+        canvas.addEventListener('touchend', () => {
+            input.touchX = null;
+        });
+
+        // 加速按鈕監聽 (手機 & 滑鼠)
+        boostBtn.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            e.stopPropagation(); // 防止觸發 canvas touchstart
+            activateBoost();
+        }, { passive: false });
+
+        boostBtn.addEventListener('mousedown', (e) => {
+            e.stopPropagation();
+            activateBoost();
+        });
+
+        // 滑鼠 (測試用)
+        let isMouseDown = false;
+        canvas.addEventListener('mousedown', e => {
+            isMouseDown = true;
+            input.touchX = e.clientX - canvas.getBoundingClientRect().left;
+        });
+        canvas.addEventListener('mousemove', e => {
+            if (isMouseDown) input.touchX = e.clientX - canvas.getBoundingClientRect().left;
+        });
+        window.addEventListener('mouseup', () => {
+            isMouseDown = false;
+            input.touchX = null;
+        });
+
+        document.getElementById('startButton').addEventListener('click', init);
+        document.getElementById('restartButton').addEventListener('click', init);
+
+        resizeCanvas();
+        ctx.fillStyle = '#050510';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    </script>
+</body>
+</html>
